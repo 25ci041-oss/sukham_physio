@@ -5,6 +5,7 @@ import com.sukhamphysio.dto.*;
 import com.sukhamphysio.service.BookingService;
 import com.sukhamphysio.service.ClinicSettingsService;
 import com.sukhamphysio.service.DoctorService;
+import com.sukhamphysio.service.PasswordManagementService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
@@ -12,11 +13,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/doctor")
@@ -26,15 +29,18 @@ public class DoctorController {
     private final BookingService bookingService;
     private final DoctorService doctorService;
     private final ClinicSettingsService settingsService;
+    private final PasswordManagementService passwordManagementService;
 
     public DoctorController(
             BookingService bookingService,
             DoctorService doctorService,
-            ClinicSettingsService settingsService
+            ClinicSettingsService settingsService,
+            PasswordManagementService passwordManagementService
     ) {
         this.bookingService = bookingService;
         this.doctorService = doctorService;
         this.settingsService = settingsService;
+        this.passwordManagementService = passwordManagementService;
     }
 
     @GetMapping("/appointments")
@@ -144,5 +150,14 @@ public class DoctorController {
     @PutMapping("/settings")
     public ResponseEntity<ClinicSettingsDto> updateSettings(@Valid @RequestBody ClinicSettingsDto request) {
         return ResponseEntity.ok(settingsService.updateSettings(request));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<Map<String, String>> changePassword(
+            Authentication authentication,
+            @Valid @RequestBody ChangePasswordRequest request
+    ) {
+        passwordManagementService.changePassword(authentication.getName(), request);
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully."));
     }
 }

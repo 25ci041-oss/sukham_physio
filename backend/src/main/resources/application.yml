@@ -16,7 +16,11 @@ spring:
     hikari:
       connection-init-sql: SET time_zone = '+05:30'
       maximum-pool-size: 10
-      minimum-idle: 2
+      minimum-idle: 1
+      connection-timeout: 15000
+      idle-timeout: 180000
+      max-lifetime: 300000
+      keepalive-time: 120000
   jpa:
     hibernate:
       ddl-auto: validate

@@ -17,6 +17,7 @@ export const DoctorLoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [slowNotice, setSlowNotice] = useState(false);
   const [error, setError] = useState('');
 
   if (getStoredAuth()) {
@@ -26,7 +27,9 @@ export const DoctorLoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSlowNotice(false);
     setLoading(true);
+    const slowTimer = window.setTimeout(() => setSlowNotice(true), 6000);
     try {
       const res = await api.login(email.trim(), password);
       setStoredAuth({
@@ -38,8 +41,10 @@ export const DoctorLoginPage: React.FC = () => {
       });
       navigate('/doctor', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to sign in. Please check your credentials.');
+      setError(err instanceof ApiError ? err.message : 'Unable to sign in. Please check your connection and try again.');
     } finally {
+      window.clearTimeout(slowTimer);
+      setSlowNotice(false);
       setLoading(false);
     }
   };
@@ -89,6 +94,12 @@ export const DoctorLoginPage: React.FC = () => {
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {loading && slowNotice && (
+            <div className="mb-4 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-medium text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200">
+              {tText(lang, 'wakingServerNotice')}
             </div>
           )}
 

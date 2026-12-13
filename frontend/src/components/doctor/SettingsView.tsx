@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { tText, WEEKDAY_LABELS } from '../../i18n/translations';
 import { ClinicSettings } from '../../types';
@@ -7,7 +7,11 @@ import { api, ApiError } from '../../utils/api';
 
 const DAYS_ORDER = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  onOpenChangePassword?: () => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenChangePassword }) => {
   const { lang, refreshClinicInfo } = useApp();
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -273,13 +277,26 @@ export const SettingsView: React.FC = () => {
         />
       </div>
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="min-h-[48px] rounded-xl bg-teal-600 px-6 font-bold text-white hover:bg-teal-700 disabled:opacity-50"
-      >
-        {tText(lang, 'saveSettingsBtn')}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-[48px] rounded-xl bg-teal-600 px-6 font-bold text-white hover:bg-teal-700 disabled:opacity-50"
+        >
+          {tText(lang, 'saveSettingsBtn')}
+        </button>
+
+        {onOpenChangePassword && (
+          <button
+            type="button"
+            onClick={onOpenChangePassword}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-teal-200 px-5 font-bold text-teal-800 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-200 dark:hover:bg-teal-950/60"
+          >
+            <KeyRound className="h-4 w-4" />
+            <span>{tText(lang, 'changePasswordTitle')}</span>
+          </button>
+        )}
+      </div>
     </form>
   );
 };

@@ -16,6 +16,8 @@ import {
 } from '../types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
+const DEFAULT_REQUEST_TIMEOUT_MS = 30000;
+const LOGIN_REQUEST_TIMEOUT_MS = 95000;
 
 const AUTH_STORAGE_KEY = 'sukham_doctor_auth';
 
@@ -64,7 +66,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, authenticated = false): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  authenticated = false,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS
+): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> | undefined)
@@ -78,26 +85,59 @@ async function request<T>(path: string, options: RequestInit = {}, authenticated
     headers['Authorization'] = `Bearer ${auth.token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      signal: controller.signal
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(
+        408,
+        'REQUEST_TIMEOUT',
+        'Server took too long to respond (it may be waking up). Please try again.'
+      );
+    }
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Unable to reach the clinic server. Please check your internet connection and try again.'
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 
   if (res.status === 204) {
     return undefined as T;
   }
 
   const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json() : null;
+  let data: any = null;
+  if (contentType.includes('application/json')) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  }
 
   if (!res.ok) {
     if (res.status === 401 && authenticated) {
       setStoredAuth(null);
     }
+    const fallbackMessage =
+      res.status === 502 || res.status === 503 || res.status === 504
+        ? 'Clinic server is temporarily unavailable or waking up. Please try again in a few seconds.'
+        : 'Something went wrong. Please try again.';
     throw new ApiError(
       res.status,
       data?.code || 'API_ERROR',
-      data?.message || 'Something went wrong. Please try again.',
+      data?.message || fallbackMessage,
       data?.errors
     );
   }
@@ -144,11 +184,21 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  login: (email: string, password: string) =>
-    request<LoginResponse>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password })
-    }),
+  login: async (email: string, password: string) => {
+    const data = await request<LoginResponse>(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      },
+      false,
+      LOGIN_REQUEST_TIMEOUT_MS
+    );
+    if (!data?.token || !data?.expiresAt) {
+      throw new ApiError(502, 'INVALID_RESPONSE', 'Unexpected login response from server. Please try again.');
+    }
+    return data;
+  },
 
   getDoctorAppointments: (startDate: string, endDate: string) =>
     request<DoctorAppointment[]>(
@@ -269,6 +319,20 @@ export const api = {
       '/api/doctor/settings',
       {
         method: 'PUT',
+        body: JSON.stringify(payload)
+      },
+      true
+    ),
+
+  changePassword: (payload: {
+    currentPassword: string;
+    newPassword: string;
+    confirmNewPassword: string;
+  }) =>
+    request<{ message: string }>(
+      '/api/doctor/change-password',
+      {
+        method: 'POST',
         body: JSON.stringify(payload)
       },
       true

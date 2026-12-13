@@ -11,6 +11,7 @@ import {
   Download,
   GripVertical,
   HeartPulse,
+  KeyRound,
   LogOut,
   Phone,
   Plus,
@@ -27,6 +28,7 @@ import { AnimeDoctor } from '../components/AnimeDoctor';
 import { SukhamLogo } from '../components/SukhamLogo';
 import { TopControls } from '../components/TopControls';
 import { BlockedTimesView } from '../components/doctor/BlockedTimesView';
+import { ChangePasswordView } from '../components/doctor/ChangePasswordView';
 import { NewBookingModal } from '../components/doctor/NewBookingModal';
 import { PatientsView } from '../components/doctor/PatientsView';
 import { RehabView } from '../components/doctor/RehabView';
@@ -51,7 +53,7 @@ import {
   getWeekDates
 } from '../utils/istDate';
 
-type DoctorTab = 'today' | 'week' | 'rehab' | 'patients' | 'blocks' | 'settings';
+type DoctorTab = 'today' | 'week' | 'rehab' | 'patients' | 'blocks' | 'settings' | 'password';
 
 const STATUS_BADGE: Record<AppointmentStatus, string> = {
   BOOKED: 'border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-200',
@@ -60,14 +62,19 @@ const STATUS_BADGE: Record<AppointmentStatus, string> = {
   NO_SHOW: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
 };
 
-export const DoctorDashboardPage: React.FC = () => {
+interface DoctorDashboardPageProps {
+  initialTab?: DoctorTab;
+}
+
+export const DoctorDashboardPage: React.FC<DoctorDashboardPageProps> = ({ initialTab = 'today' }) => {
   const { lang } = useApp();
   const navigate = useNavigate();
   const auth = getStoredAuth();
 
-  const [tab, setTab] = useState<DoctorTab>('today');
+  const [tab, setTab] = useState<DoctorTab>(initialTab);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayIst());
   const [appointments, setAppointments] = useState<DoctorAppointment[]>([]);
+  const [upcomingAppointments, setUpcomingAppointments] = useState<DoctorAppointment[]>([]);
   const [weekAppointments, setWeekAppointments] = useState<DoctorAppointment[]>([]);
   const [daySlots, setDaySlots] = useState<DaySlotsResponse | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -88,44 +95,83 @@ export const DoctorDashboardPage: React.FC = () => {
 
   const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
 
-  const loadDayData = useCallback(async () => {
-    setLoading(true);
+  const loadDayData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
-      const [appts, st, slots] = await Promise.all([
+      const todayIst = getTodayIst();
+      const [appts, st, slots, upcoming] = await Promise.all([
         api.getDoctorAppointments(selectedDate, selectedDate),
         api.getStats(selectedDate),
-        api.getSlots(selectedDate, 30)
+        api.getSlots(selectedDate, 30),
+        api.getDoctorAppointments(todayIst, addDays(todayIst, 14))
       ]);
+      setActionError('');
       setAppointments(appts);
       setStats(st);
       setDaySlots(slots);
-      setSelectedAppt((prev) => (prev ? appts.find((a) => a.id === prev.id) || null : appts[0] || null));
+      setUpcomingAppointments(upcoming.filter((a) => a.status === 'BOOKED'));
+      setSelectedAppt((prev) => (prev ? appts.find((a) => a.id === prev.id) || appts[0] || null : appts[0] || null));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         navigate('/doctor/login', { replace: true });
+      } else if (!silent) {
+        setActionError(err instanceof ApiError ? err.message : 'Unable to load appointments. Please refresh.');
       }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [selectedDate, navigate]);
 
-  const loadWeekData = useCallback(async () => {
-    setLoading(true);
+  const loadWeekData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const appts = await api.getDoctorAppointments(weekDates[0], weekDates[6]);
+      setActionError('');
       setWeekAppointments(appts);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         navigate('/doctor/login', { replace: true });
+      } else if (!silent) {
+        setActionError(err instanceof ApiError ? err.message : 'Unable to load weekly schedule. Please refresh.');
       }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [weekDates, navigate]);
 
   useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
     if (tab === 'today') loadDayData();
     if (tab === 'week') loadWeekData();
+  }, [tab, loadDayData, loadWeekData]);
+
+  // Keep schedule synced with new online patient bookings on tab focus and every 15s
+  useEffect(() => {
+    if (tab !== 'today' && tab !== 'week') return;
+    const refreshSilently = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (tab === 'today') loadDayData(true);
+      if (tab === 'week') loadWeekData(true);
+    };
+    const timer = window.setInterval(refreshSilently, 15000);
+    window.addEventListener('focus', refreshSilently);
+    document.addEventListener('visibilitychange', refreshSilently);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshSilently);
+      document.removeEventListener('visibilitychange', refreshSilently);
+    };
   }, [tab, loadDayData, loadWeekData]);
 
   useEffect(() => {
@@ -242,8 +288,10 @@ export const DoctorDashboardPage: React.FC = () => {
     { id: 'rehab', label: tText(lang, 'navRehab'), icon: <HeartPulse className="h-5 w-5" /> },
     { id: 'patients', label: tText(lang, 'navPatients'), icon: <Users className="h-5 w-5" /> },
     { id: 'blocks', label: tText(lang, 'navBlocks'), icon: <CalendarOff className="h-5 w-5" /> },
-    { id: 'settings', label: tText(lang, 'navSettings'), icon: <Settings className="h-5 w-5" /> }
+    { id: 'settings', label: tText(lang, 'navSettings'), icon: <Settings className="h-5 w-5" /> },
+    { id: 'password', label: tText(lang, 'navPassword'), icon: <KeyRound className="h-5 w-5" /> }
   ];
+  const mobileNavItems = navItems.filter((item) => item.id !== 'password');
 
   const freeSlotsForDrag = daySlots
     ? [...daySlots.morningSlots, ...daySlots.eveningSlots].filter((s) => s.available)
@@ -301,6 +349,19 @@ export const DoctorDashboardPage: React.FC = () => {
           <SukhamLogo compact />
           <div className="flex items-center gap-2">
             <TopControls />
+            <button
+              type="button"
+              onClick={() => setTab('password')}
+              aria-label={tText(lang, 'changePasswordTitle')}
+              title={tText(lang, 'changePasswordTitle')}
+              className={`flex h-10 w-10 items-center justify-center rounded-xl border ${
+                tab === 'password'
+                  ? 'border-teal-600 bg-teal-600 text-white'
+                  : 'border-teal-200 text-teal-700 dark:border-teal-800 dark:text-teal-300'
+              }`}
+            >
+              <KeyRound className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={handleLogout}
@@ -363,6 +424,23 @@ export const DoctorDashboardPage: React.FC = () => {
                     className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-teal-200 bg-teal-50 px-3 text-xs font-bold text-teal-800 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-200"
                   >
                     {tText(lang, 'navToday')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(addDays(getTodayIst(), 1))}
+                    className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-teal-200 bg-white px-3 text-xs font-bold text-teal-800 hover:bg-teal-50 dark:border-teal-800 dark:bg-surface-darkCard dark:text-teal-200"
+                  >
+                    {tText(lang, 'tomorrowBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (tab === 'week' ? loadWeekData() : loadDayData())}
+                    aria-label={tText(lang, 'refreshBtn')}
+                    title={tText(lang, 'refreshBtn')}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 text-xs font-semibold text-teal-800 hover:bg-teal-50 dark:border-teal-800 dark:bg-surface-darkCard dark:text-teal-200"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                    <span className="hidden md:inline">{tText(lang, 'refreshBtn')}</span>
                   </button>
                 </div>
 
@@ -557,6 +635,52 @@ export const DoctorDashboardPage: React.FC = () => {
                       })}
                     </div>
                   )}
+
+                  {/* Upcoming Patient Bookings across other days (so online bookings for tomorrow/future days are immediately visible) */}
+                  {(() => {
+                    const otherUpcoming = upcomingAppointments.filter((a) => a.date !== selectedDate);
+                    if (otherUpcoming.length === 0) return null;
+                    return (
+                      <div className="no-print glass-card rounded-3xl p-4 space-y-3 border border-teal-200/80 dark:border-teal-800/70">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-extrabold uppercase tracking-wider text-teal-700 dark:text-teal-300">
+                            {tText(lang, 'upcomingSectionTitle')} ({otherUpcoming.length})
+                          </div>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {tText(lang, 'upcomingTapHint')}
+                          </span>
+                        </div>
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                          {otherUpcoming.map((up) => (
+                            <button
+                              key={up.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedDate(up.date);
+                                setSelectedAppt(up);
+                              }}
+                              className="flex w-full items-center justify-between gap-3 rounded-2xl border border-teal-100 bg-white/80 px-3.5 py-2.5 text-left transition hover:border-teal-400 hover:bg-teal-50/60 dark:border-teal-900/60 dark:bg-surface-dark/70 dark:hover:bg-teal-950/40"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="truncate text-sm font-extrabold text-slate-900 dark:text-white">
+                                    {up.patientName}
+                                  </span>
+                                  <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 dark:bg-teal-950/70 dark:text-teal-300">
+                                    {tText(lang, `source${up.source}`)}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                  {formatDateDisplay(up.date, lang)} · {formatTime12h(up.startTime)} · {translateBodyArea(lang, up.problemArea)}
+                                </div>
+                              </div>
+                              <ChevronRight className="h-4 w-4 shrink-0 text-teal-600" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Drop targets for laptop drag-and-drop rescheduling */}
                   {draggedApptId && freeSlotsForDrag.length > 0 && (
@@ -761,7 +885,8 @@ export const DoctorDashboardPage: React.FC = () => {
           {tab === 'rehab' && <RehabView />}
           {tab === 'patients' && <PatientsView />}
           {tab === 'blocks' && <BlockedTimesView onChanged={loadDayData} />}
-          {tab === 'settings' && <SettingsView />}
+          {tab === 'settings' && <SettingsView onOpenChangePassword={() => setTab('password')} />}
+          {tab === 'password' && <ChangePasswordView />}
         </div>
       </div>
 
@@ -836,7 +961,7 @@ export const DoctorDashboardPage: React.FC = () => {
 
       {/* Mobile Bottom Navigation Bar (< 1024px) */}
       <nav className="no-print fixed bottom-0 left-0 right-0 z-40 grid grid-cols-6 border-t border-teal-100 bg-white/95 backdrop-blur-md dark:border-teal-900/60 dark:bg-surface-darkCard/95 lg:hidden">
-        {navItems.map((item) => {
+        {mobileNavItems.map((item) => {
           const active = tab === item.id;
           return (
             <button

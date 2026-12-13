@@ -13,6 +13,7 @@ export const App: React.FC = () => {
           <Route path="/" element={<BookingPage />} />
           <Route path="/doctor/login" element={<DoctorLoginPage />} />
           <Route path="/doctor" element={<DoctorDashboardPage />} />
+          <Route path="/doctor/change-password" element={<DoctorDashboardPage initialTab="password" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

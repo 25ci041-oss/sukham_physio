@@ -2,6 +2,7 @@ package com.sukhamphysio.controller;
 
 import com.sukhamphysio.dto.LoginRequest;
 import com.sukhamphysio.dto.LoginResponse;
+import com.sukhamphysio.exception.ApiException;
 import com.sukhamphysio.exception.RateLimitExceededException;
 import com.sukhamphysio.model.User;
 import com.sukhamphysio.repository.UserRepository;
@@ -9,15 +10,21 @@ import com.sukhamphysio.security.JwtService;
 import com.sukhamphysio.security.RateLimiterService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
@@ -55,6 +62,13 @@ public class AuthController {
         } catch (BadCredentialsException ex) {
             rateLimiterService.recordLoginFailure(rateKey);
             throw ex;
+        } catch (InternalAuthenticationServiceException ex) {
+            log.error("Authentication backend error while verifying user", ex);
+            throw new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "AUTH_SERVICE_UNAVAILABLE",
+                    "Authentication service is temporarily unavailable. Please try again."
+            );
         }
 
         rateLimiterService.clearLoginFailures(rateKey);
