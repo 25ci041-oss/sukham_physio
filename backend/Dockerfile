@@ -1,14 +1,12 @@
 # Multi-stage build for SUKHAM Physio Care Spring Boot API (Java 21, Asia/Kolkata)
-FROM eclipse-temurin:21-jdk-alpine AS build
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS build
 WORKDIR /app
 
-COPY mvnw .
-COPY .mvn .mvn
 COPY pom.xml .
-RUN chmod +x mvnw && ./mvnw -B dependency:go-offline
+RUN mvn -B dependency:go-offline
 
 COPY src src
-RUN ./mvnw -B -DskipTests package
+RUN mvn -B -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
