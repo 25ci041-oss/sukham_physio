@@ -1,0 +1,297 @@
+import {
+  BlockedTime,
+  ClinicPublicInfo,
+  ClinicSettings,
+  DashboardStats,
+  DaySlotsResponse,
+  DoctorAppointment,
+  LoginResponse,
+  PatientHistory,
+  PatientSummary,
+  PublicAppointment,
+  PublicLookupResponse,
+  AppointmentStatus,
+  BookingSource,
+  TreatmentStatus
+} from '../types';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
+
+const AUTH_STORAGE_KEY = 'sukham_doctor_auth';
+
+export interface StoredAuth {
+  token: string;
+  expiresAt: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export function getStoredAuth(): StoredAuth | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredAuth;
+    if (!parsed.token || !parsed.expiresAt) return null;
+    if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuth(auth: StoredAuth | null) {
+  if (!auth) {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+  } else {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  fieldErrors?: Record<string, string>;
+
+  constructor(status: number, code: string, message: string, fieldErrors?: Record<string, string>) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, authenticated = false): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined)
+  };
+
+  if (authenticated) {
+    const auth = getStoredAuth();
+    if (!auth) {
+      throw new ApiError(401, 'UNAUTHORIZED', 'Session expired. Please sign in again.');
+    }
+    headers['Authorization'] = `Bearer ${auth.token}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers
+  });
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json() : null;
+
+  if (!res.ok) {
+    if (res.status === 401 && authenticated) {
+      setStoredAuth(null);
+    }
+    throw new ApiError(
+      res.status,
+      data?.code || 'API_ERROR',
+      data?.message || 'Something went wrong. Please try again.',
+      data?.errors
+    );
+  }
+
+  return data as T;
+}
+
+export const api = {
+  getClinicInfo: () => request<ClinicPublicInfo>('/api/public/clinic-info'),
+
+  getSlots: (date: string, duration: number) =>
+    request<DaySlotsResponse>(`/api/public/slots?date=${encodeURIComponent(date)}&duration=${duration}`),
+
+  createPublicBooking: (payload: {
+    patientName: string;
+    phone: string;
+    date: string;
+    startTime: string;
+    durationMinutes: number;
+    problemArea: string;
+    description: string;
+    consent: boolean;
+  }) =>
+    request<PublicAppointment>('/api/public/appointments', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  lookupByPhone: (phone: string) =>
+    request<PublicLookupResponse>(`/api/public/appointments/lookup?phone=${encodeURIComponent(phone)}`),
+
+  cancelPublicBooking: (id: number, phone: string) =>
+    request<PublicAppointment>(`/api/public/appointments/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ phone })
+    }),
+
+  reschedulePublicBooking: (
+    id: number,
+    payload: { phone: string; date: string; startTime: string; durationMinutes: number }
+  ) =>
+    request<PublicAppointment>(`/api/public/appointments/${id}/reschedule`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+
+  login: (email: string, password: string) =>
+    request<LoginResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    }),
+
+  getDoctorAppointments: (startDate: string, endDate: string) =>
+    request<DoctorAppointment[]>(
+      `/api/doctor/appointments?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
+      {},
+      true
+    ),
+
+  createDoctorAppointment: (payload: {
+    patientName: string;
+    phone: string;
+    date: string;
+    startTime: string;
+    durationMinutes: number;
+    problemArea: string;
+    description: string;
+    source: BookingSource;
+    doctorNotes?: string;
+  }) =>
+    request<DoctorAppointment>(
+      '/api/doctor/appointments',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      true
+    ),
+
+  updateAppointmentStatus: (id: number, status: AppointmentStatus) =>
+    request<DoctorAppointment>(
+      `/api/doctor/appointments/${id}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status })
+      },
+      true
+    ),
+
+  updateDoctorNotes: (id: number, doctorNotes: string) =>
+    request<DoctorAppointment>(
+      `/api/doctor/appointments/${id}/notes`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ doctorNotes })
+      },
+      true
+    ),
+
+  rescheduleDoctorAppointment: (
+    id: number,
+    payload: { date: string; startTime: string; durationMinutes?: number }
+  ) =>
+    request<DoctorAppointment>(
+      `/api/doctor/appointments/${id}/reschedule`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      },
+      true
+    ),
+
+  getStats: (date: string) =>
+    request<DashboardStats>(`/api/doctor/stats?date=${encodeURIComponent(date)}`, {}, true),
+
+  searchPatients: (q: string) =>
+    request<PatientSummary[]>(`/api/doctor/patients?q=${encodeURIComponent(q)}`, {}, true),
+
+  getPatientHistory: (patientId: number) =>
+    request<PatientHistory>(`/api/doctor/patients/${patientId}/history`, {}, true),
+
+  updatePatientRehab: (
+    patientId: number,
+    payload: {
+      treatmentStatus: TreatmentStatus;
+      rehabStartDate?: string | null;
+      rehabPlan?: string;
+    }
+  ) =>
+    request<PatientSummary>(
+      `/api/doctor/patients/${patientId}/rehab`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      },
+      true
+    ),
+
+  getBlockedTimes: (startDate: string, endDate: string) =>
+    request<BlockedTime[]>(
+      `/api/doctor/blocked-times?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
+      {},
+      true
+    ),
+
+  createBlockedTimes: (payload: {
+    startDate: string;
+    endDate?: string;
+    fromTime: string;
+    toTime: string;
+    reason: string;
+  }) =>
+    request<BlockedTime[]>(
+      '/api/doctor/blocked-times',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      true
+    ),
+
+  deleteBlockedTime: (id: number) =>
+    request<void>(`/api/doctor/blocked-times/${id}`, { method: 'DELETE' }, true),
+
+  getSettings: () => request<ClinicSettings>('/api/doctor/settings', {}, true),
+
+  updateSettings: (payload: ClinicSettings) =>
+    request<ClinicSettings>(
+      '/api/doctor/settings',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      },
+      true
+    ),
+
+  exportCsv: async (startDate: string, endDate: string) => {
+    const auth = getStoredAuth();
+    if (!auth) throw new ApiError(401, 'UNAUTHORIZED', 'Session expired');
+    const res = await fetch(
+      `${API_BASE}/api/doctor/appointments/export?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
+      {
+        headers: { Authorization: `Bearer ${auth.token}` }
+      }
+    );
+    if (!res.ok) throw new ApiError(res.status, 'EXPORT_FAILED', 'Failed to export CSV');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sukham-appointments-${startDate}-to-${endDate}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+};

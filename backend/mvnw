@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+MAVEN_HOME_DIR="$HOME/.m2/wrapper/dists/apache-maven-3.9.9"
+if [ ! -x "$MAVEN_HOME_DIR/bin/mvn" ]; then
+  mkdir -p "$HOME/.m2/wrapper/dists"
+  TMP_ZIP="$(mktemp)"
+  curl -fsSL "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.9/apache-maven-3.9.9-bin.zip" -o "$TMP_ZIP"
+  unzip -q "$TMP_ZIP" -d "$HOME/.m2/wrapper/dists"
+  rm -f "$TMP_ZIP"
+fi
+exec "$MAVEN_HOME_DIR/bin/mvn" "$@"
