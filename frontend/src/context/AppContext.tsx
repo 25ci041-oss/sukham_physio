@@ -54,7 +54,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const info = await api.getClinicInfo();
       setClinicInfo(info);
     } catch {
-      // Handled gracefully in pages that require clinic info
+      // Retry once after brief delay in case backend was cold-starting
+      window.setTimeout(async () => {
+        try {
+          const info = await api.getClinicInfo();
+          setClinicInfo(info);
+        } catch {
+          // Handled gracefully in pages that require clinic info
+        }
+      }, 3000);
     }
   };
 

@@ -17,7 +17,7 @@ import {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const DEFAULT_REQUEST_TIMEOUT_MS = 30000;
-const LOGIN_REQUEST_TIMEOUT_MS = 95000;
+const COLD_START_TIMEOUT_MS = 95000;
 
 const AUTH_STORAGE_KEY = 'sukham_doctor_auth';
 
@@ -96,7 +96,7 @@ async function request<T>(
       signal: controller.signal
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if ((err as { name?: string })?.name === 'AbortError') {
       throw new ApiError(
         408,
         'REQUEST_TIMEOUT',
@@ -146,10 +146,15 @@ async function request<T>(
 }
 
 export const api = {
-  getClinicInfo: () => request<ClinicPublicInfo>('/api/public/clinic-info'),
+  getClinicInfo: () => request<ClinicPublicInfo>('/api/public/clinic-info', {}, false, COLD_START_TIMEOUT_MS),
 
   getSlots: (date: string, duration: number) =>
-    request<DaySlotsResponse>(`/api/public/slots?date=${encodeURIComponent(date)}&duration=${duration}`),
+    request<DaySlotsResponse>(
+      `/api/public/slots?date=${encodeURIComponent(date)}&duration=${duration}`,
+      {},
+      false,
+      COLD_START_TIMEOUT_MS
+    ),
 
   createPublicBooking: (payload: {
     patientName: string;
@@ -192,7 +197,7 @@ export const api = {
         body: JSON.stringify({ email, password })
       },
       false,
-      LOGIN_REQUEST_TIMEOUT_MS
+      COLD_START_TIMEOUT_MS
     );
     if (!data?.token || !data?.expiresAt) {
       throw new ApiError(502, 'INVALID_RESPONSE', 'Unexpected login response from server. Please try again.');

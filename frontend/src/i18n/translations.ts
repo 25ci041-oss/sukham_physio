@@ -198,7 +198,10 @@ export const translations = {
     passwordMismatchError: 'New password and confirmation do not match.',
     passwordWeakError: 'Please meet all password strength requirements.',
     passwordUpdatedSuccess: 'Password updated successfully.',
-    wakingServerNotice: 'Waking up the clinic server — this can take up to 50 seconds on the first visit.'
+    wakingServerNotice: 'Waking up the clinic server — this can take up to 50 seconds on the first visit.',
+    slotsWakingNotice: 'Waking up the clinic server — time slots will appear shortly...',
+    slotsLoadError: 'Unable to load time slots right now. Please tap Retry.',
+    retryBtn: 'Retry'
   },
   ta: {
     brandName: 'SUKHAM',
@@ -372,7 +375,10 @@ export const translations = {
     passwordMismatchError: 'புதிய கடவுச்சொல்லும் உறுதிப்படுத்தலும் பொருந்தவில்லை.',
     passwordWeakError: 'கடவுச்சொல் அனைத்து விதிகளையும் பூர்த்தி செய்ய வேண்டும்.',
     passwordUpdatedSuccess: 'கடவுச்சொல் வெற்றிகரமாக மாற்றப்பட்டது.',
-    wakingServerNotice: 'மருத்துவமனை சேவையகம் தொடங்குகிறது — முதல் முறை 50 வினாடிகள் வரை ஆகலாம்.'
+    wakingServerNotice: 'மருத்துவமனை சேவையகம் தொடங்குகிறது — முதல் முறை 50 வினாடிகள் வரை ஆகலாம்.',
+    slotsWakingNotice: 'மருத்துவமனை சேவையகம் தொடங்குகிறது — நேரங்கள் விரைவில் தோன்றும்...',
+    slotsLoadError: 'இப்போது நேரங்களைப் பெற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
+    retryBtn: 'மீண்டும் முயற்சி'
   }
 } as const;
 
